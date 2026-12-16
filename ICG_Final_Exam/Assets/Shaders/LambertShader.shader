@@ -2,16 +2,18 @@ Shader "Custom/LambertShader"
 {
     Properties
     {
-        [MainColor] _BaseColor("Base Color", Color) = (1, 1, 1, 1)
-        [MainTexture] _BaseMap("Base Map", 2D) = "white" {}
+        _Color("Color", Color) = (1, 1, 1, 1)
     }
 
     SubShader
     {
-        Tags { "RenderType" = "Opaque" "RenderPipeline" = "UniversalPipeline" }
+        Tags { "RenderType" = "Opaque" "Queue" = "Geometry" "RenderPipeline" = "UniversalRenderPipeline" }
 
         Pass
         {
+            Name"UniversalForward"
+            Tags { "LightMode" = "UniversalForward" }
+
             HLSLPROGRAM
 
             #pragma vertex vert
@@ -19,40 +21,53 @@ Shader "Custom/LambertShader"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
-                float2 uv : TEXCOORD0;
+                float3 normalOS : NORMAL;
             };
 
             struct Varyings
             {
                 float4 positionHCS : SV_POSITION;
-                float2 uv : TEXCOORD0;
+                float3 normalWS : TEXCOORD0;
             };
-
-            TEXTURE2D(_BaseMap);
-            SAMPLER(sampler_BaseMap);
-
+                  
             CBUFFER_START(UnityPerMaterial)
-                half4 _BaseColor;
-                float4 _BaseMap_ST;
+                 float4 _Color;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
             {
                 Varyings OUT;
-                OUT.positionHCS = TransformObjectToHClip(IN.positionOS.xyz);
-                OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
+
+                float3 posWS = TransformObjectToWorld(IN.positionOS.xyz);
+
+                OUT.positionHCS = TransformObjectToHClip(posWS);
+                OUT.normalWS = TransformObjectToWorldNormal(IN.normalOS);
+
                 return OUT;
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
-                half4 color = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv) * _BaseColor;
-                return color;
+                float3 N = SafeNormalize(IN.normalWS);
+
+                Light mainLight = GetMainLight();
+
+                float NdotL = saturate(dot(N, mainLight.direction));
+
+                half3 diffuse = _Color.rgb * mainLight.color.rgb * NdotL;
+
+                half3 ambient = SampleSH(N) * _Color.rgb;
+
+                return half4(diffuse + ambient, 1);
             }
             ENDHLSL
         }
     }
+    FallBack Off
 }
